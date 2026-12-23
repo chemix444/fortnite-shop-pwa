@@ -1,0 +1,22 @@
+{
+  "schedules": {
+    "shop-reset-check": {
+      "schedule": "5 0 * * *",
+      "timezone": "UTC",
+      "path": "/api/cron/check-shop",
+      "requestMethod": "GET"
+    },
+    "shop-reset-retry": {
+      "schedule": "20 0 * * *",
+      "timezone": "UTC",
+      "path": "/api/cron/check-shop",
+      "requestMethod": "GET"
+    },
+    "quiet-hours-flush": {
+      "schedule": "0 * * * *",
+      "timezone": "UTC",
+      "path": "/api/cron/check-shop",
+      "requestMethod": "GET"
+    }
+  }
+}
