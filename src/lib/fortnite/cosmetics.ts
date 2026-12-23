@@ -27,6 +27,7 @@ interface RawCosmeticItem {
 }
 
 interface CompactCosmeticsCache {
+  version: 2;
   cachedAt: string;
   items: CatalogCosmetic[];
   sets: CatalogSetSummary[];
@@ -99,6 +100,8 @@ function buildCompactCache(
     }
   }
 
+  items.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+
   const sets: CatalogSetSummary[] = [...setsMap.entries()]
     .map(([name, info]) => ({
       name,
@@ -109,6 +112,7 @@ function buildCompactCache(
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return {
+    version: 2,
     cachedAt,
     items,
     sets,
@@ -118,14 +122,15 @@ function buildCompactCache(
 async function readDiskCache(): Promise<CompactCosmeticsCache | null> {
   try {
     const raw = await fs.readFile(DISK_CACHE_PATH, "utf8");
-    const parsed = JSON.parse(raw) as CompactCosmeticsCache;
+    const parsed = JSON.parse(raw) as Partial<CompactCosmeticsCache>;
     if (
       parsed &&
+      parsed.version === 2 &&
       typeof parsed.cachedAt === "string" &&
       Array.isArray(parsed.items) &&
       Array.isArray(parsed.sets)
     ) {
-      return parsed;
+      return parsed as CompactCosmeticsCache;
     }
     return null;
   } catch {
@@ -209,10 +214,15 @@ export async function searchCatalog(params: {
   type?: string;
   mode?: "items" | "sets";
   limit?: number;
+  offset?: number;
 }): Promise<{
   items?: CatalogCosmetic[];
   sets?: CatalogSetSummary[];
   total: number;
+  offset: number;
+  limit: number;
+  hasMore: boolean;
+  nextOffset: number | null;
   cachedAt: string;
 }> {
   const catalog = await loadCatalog();
@@ -221,6 +231,12 @@ export async function searchCatalog(params: {
   const typeLower = params.type?.trim().toLowerCase() ?? "";
   const rawLimit = typeof params.limit === "number" ? params.limit : 50;
   const limit = Math.max(1, Math.min(100, Math.floor(rawLimit)));
+  const offset = Math.max(
+    0,
+    typeof params.offset === "number" && Number.isFinite(params.offset)
+      ? Math.floor(params.offset)
+      : 0,
+  );
 
   if (mode === "sets") {
     let matched = catalog.sets;
@@ -240,9 +256,15 @@ export async function searchCatalog(params: {
         })
         .map((entry) => entry.set);
     }
+    const page = matched.slice(offset, offset + limit);
+    const hasMore = offset + page.length < matched.length;
     return {
-      sets: matched.slice(0, limit),
+      sets: page,
       total: matched.length,
+      offset,
+      limit,
+      hasMore,
+      nextOffset: hasMore ? offset + page.length : null,
       cachedAt: catalog.cachedAt,
     };
   }
@@ -264,19 +286,31 @@ export async function searchCatalog(params: {
     }
     scored.sort((a, b) => {
       if (a.rank !== b.rank) return a.rank - b.rank;
-      return a.item.name.localeCompare(b.item.name);
+      return a.item.name.localeCompare(b.item.name) || a.item.id.localeCompare(b.item.id);
     });
     const sorted = scored.map((entry) => entry.item);
+    const page = sorted.slice(offset, offset + limit);
+    const hasMore = offset + page.length < sorted.length;
     return {
-      items: sorted.slice(0, limit),
+      items: page,
       total: sorted.length,
+      offset,
+      limit,
+      hasMore,
+      nextOffset: hasMore ? offset + page.length : null,
       cachedAt: catalog.cachedAt,
     };
   }
 
+  const page = matched.slice(offset, offset + limit);
+  const hasMore = offset + page.length < matched.length;
   return {
-    items: matched.slice(0, limit),
+    items: page,
     total: matched.length,
+    offset,
+    limit,
+    hasMore,
+    nextOffset: hasMore ? offset + page.length : null,
     cachedAt: catalog.cachedAt,
   };
 }

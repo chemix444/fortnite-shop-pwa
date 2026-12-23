@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
   Check,
   ChevronDown,
   ChevronUp,
   Layers,
+  Loader2,
   Package,
   Pause,
   Play,
@@ -24,6 +25,8 @@ import type {
 } from "@/lib/types";
 import type { AddWatchPayload } from "./ItemDetailModal";
 import { VBuckIcon, formatPrice, getRarityStyle } from "./RarityUtils";
+
+const CATALOG_PAGE_SIZE = 60;
 
 const CATALOG_TYPES = [
   "All",
@@ -257,8 +260,16 @@ export function WatchlistTab({
   const [catalogItems, setCatalogItems] = useState<CatalogCosmetic[]>([]);
   const [catalogSets, setCatalogSets] = useState<CatalogSetSummary[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [catalogTotal, setCatalogTotal] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
+
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const requestVersionRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const liveBundles = useMemo(
     () => (shop?.entries ?? []).filter((e) => e.isBundle),
@@ -267,20 +278,32 @@ export function WatchlistTab({
 
   useEffect(() => {
     if (subTab !== "catalog") return;
+    abortRef.current?.abort();
+    const version = ++requestVersionRef.current;
     let cancelled = false;
+
     const timer = window.setTimeout(async () => {
+      const controller = new AbortController();
+      abortRef.current = controller;
       setCatalogLoading(true);
       setCatalogError(null);
+      setLoadMoreError(null);
+      setLoadingMore(false);
+      setHasMore(false);
+      setNextOffset(null);
       try {
         const params = new URLSearchParams({
           mode,
-          limit: "50",
+          limit: String(CATALOG_PAGE_SIZE),
+          offset: "0",
         });
         if (query.trim()) params.set("q", query.trim());
         if (mode === "items" && typeFilter !== "All") {
           params.set("type", typeFilter);
         }
-        const res = await fetch(`/api/cosmetics?${params.toString()}`);
+        const res = await fetch(`/api/cosmetics?${params.toString()}`, {
+          signal: controller.signal,
+        });
         if (!res.ok) {
           throw new Error(`Catalog search failed (${res.status})`);
         }
@@ -288,27 +311,212 @@ export function WatchlistTab({
           items?: CatalogCosmetic[];
           sets?: CatalogSetSummary[];
           total: number;
+          hasMore?: boolean;
+          nextOffset?: number | null;
         };
-        if (cancelled) return;
-        setCatalogItems(data.items ?? []);
-        setCatalogSets(data.sets ?? []);
-        setCatalogTotal(data.total ?? 0);
+        if (cancelled || version !== requestVersionRef.current) return;
+        const pageItems = data.items ?? [];
+        const pageSets = data.sets ?? [];
+        const total = data.total ?? 0;
+        const loaded = mode === "sets" ? pageSets.length : pageItems.length;
+        const more =
+          typeof data.hasMore === "boolean" ? data.hasMore : loaded < total;
+        setCatalogItems(pageItems);
+        setCatalogSets(pageSets);
+        setCatalogTotal(total);
+        setHasMore(more);
+        setNextOffset(
+          data.nextOffset !== undefined
+            ? data.nextOffset
+            : more
+            ? loaded
+            : null
+        );
       } catch (err) {
-        if (!cancelled) {
-          setCatalogError(
-            err instanceof Error ? err.message : "Could not search catalog."
-          );
+        if (
+          cancelled ||
+          version !== requestVersionRef.current ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
         }
+        setCatalogError(
+          err instanceof Error ? err.message : "Could not search catalog."
+        );
       } finally {
-        if (!cancelled) setCatalogLoading(false);
+        if (!cancelled && version === requestVersionRef.current) {
+          setCatalogLoading(false);
+        }
       }
     }, 300);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      abortRef.current?.abort();
     };
   }, [subTab, query, mode, typeFilter]);
+
+  const loadMore = useCallback(async () => {
+    if (
+      subTab !== "catalog" ||
+      catalogLoading ||
+      loadingMore ||
+      !hasMore ||
+      nextOffset === null
+    ) {
+      return;
+    }
+
+    const version = requestVersionRef.current;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+
+    try {
+      const params = new URLSearchParams({
+        mode,
+        limit: String(CATALOG_PAGE_SIZE),
+        offset: String(nextOffset),
+      });
+      if (query.trim()) params.set("q", query.trim());
+      if (mode === "items" && typeFilter !== "All") {
+        params.set("type", typeFilter);
+      }
+      const res = await fetch(`/api/cosmetics?${params.toString()}`, {
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`Could not load more (${res.status})`);
+      }
+      const data = (await res.json()) as {
+        items?: CatalogCosmetic[];
+        sets?: CatalogSetSummary[];
+        total: number;
+        hasMore?: boolean;
+        nextOffset?: number | null;
+      };
+      if (version !== requestVersionRef.current) return;
+
+      const total = data.total ?? catalogTotal;
+      if (mode === "sets") {
+        const incoming = data.sets ?? [];
+        setCatalogSets((prev) => {
+          const seen = new Set(prev.map((s) => s.name));
+          const merged = [...prev];
+          for (const s of incoming) {
+            if (!seen.has(s.name)) {
+              seen.add(s.name);
+              merged.push(s);
+            }
+          }
+          return merged;
+        });
+        const newCount = nextOffset + incoming.length;
+        const more =
+          typeof data.hasMore === "boolean"
+            ? data.hasMore
+            : incoming.length > 0 && newCount < total;
+        setHasMore(more);
+        setNextOffset(
+          data.nextOffset !== undefined
+            ? data.nextOffset
+            : more
+            ? newCount
+            : null
+        );
+      } else {
+        const incoming = data.items ?? [];
+        setCatalogItems((prev) => {
+          const seen = new Set(prev.map((item) => item.id));
+          const merged = [...prev];
+          for (const item of incoming) {
+            if (!seen.has(item.id)) {
+              seen.add(item.id);
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+        const newCount = nextOffset + incoming.length;
+        const more =
+          typeof data.hasMore === "boolean"
+            ? data.hasMore
+            : incoming.length > 0 && newCount < total;
+        setHasMore(more);
+        setNextOffset(
+          data.nextOffset !== undefined
+            ? data.nextOffset
+            : more
+            ? newCount
+            : null
+        );
+      }
+      setCatalogTotal(total);
+    } catch (err) {
+      if (
+        version !== requestVersionRef.current ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
+      setLoadMoreError(
+        err instanceof Error ? err.message : "Could not load more results."
+      );
+    } finally {
+      if (version === requestVersionRef.current) {
+        setLoadingMore(false);
+      }
+    }
+  }, [
+    subTab,
+    catalogLoading,
+    loadingMore,
+    hasMore,
+    nextOffset,
+    mode,
+    query,
+    typeFilter,
+    catalogTotal,
+  ]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (
+      subTab !== "catalog" ||
+      !el ||
+      !hasMore ||
+      loadingMore ||
+      catalogLoading
+    ) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMore();
+        }
+      },
+      { root: null, rootMargin: "400px 0px", threshold: 0 }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [
+    subTab,
+    mode,
+    hasMore,
+    loadingMore,
+    catalogLoading,
+    catalogItems.length,
+    catalogSets.length,
+    loadMore,
+  ]);
+
+  const loadedCount =
+    mode === "sets" ? catalogSets.length : catalogItems.length;
 
   const findWatch = (
     targetType: "item" | "set" | "bundle",
@@ -554,7 +762,7 @@ export function WatchlistTab({
             <span>
               {catalogLoading
                 ? "Searching catalog..."
-                : `${formatPrice(catalogTotal)} result${catalogTotal === 1 ? "" : "s"}`}
+                : `Showing ${formatPrice(loadedCount)} of ${formatPrice(catalogTotal)} result${catalogTotal === 1 ? "" : "s"}`}
             </span>
           </div>
 
@@ -732,6 +940,44 @@ export function WatchlistTab({
               ) : null}
             </div>
           )}
+
+          {!catalogLoading && loadedCount > 0 ? (
+            <div
+              ref={sentinelRef}
+              className="flex flex-col items-center justify-center gap-2 py-4 text-center text-xs text-slate-400"
+            >
+              {loadingMore ? (
+                <div className="inline-flex items-center gap-2 text-cyan-300">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Loading more...</span>
+                </div>
+              ) : loadMoreError ? (
+                <div className="flex flex-col items-center gap-2">
+                  <p className="text-rose-300">{loadMoreError}</p>
+                  <button
+                    type="button"
+                    onClick={() => void loadMore()}
+                    className="rounded-xl border border-rose-400/35 bg-rose-500/15 px-3.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : hasMore ? (
+                <button
+                  type="button"
+                  onClick={() => void loadMore()}
+                  className="rounded-xl border border-white/10 bg-white/5 px-4 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white"
+                >
+                  Load more
+                </button>
+              ) : (
+                <p className="text-[11px] text-slate-500">
+                  All {formatPrice(catalogTotal)}{" "}
+                  {mode === "sets" ? "sets" : "items"} loaded
+                </p>
+              )}
+            </div>
+          ) : null}
         </div>
       )}
     </div>

@@ -11,12 +11,16 @@ export async function GET(request: NextRequest) {
     const mode = modeParam === "sets" ? "sets" : "items";
     const limitParam = searchParams.get("limit");
     const limit = limitParam ? Number.parseInt(limitParam, 10) : 50;
+    const offsetParam = searchParams.get("offset");
+    const parsedOffset = offsetParam ? Number.parseInt(offsetParam, 10) : 0;
+    const offset = Number.isFinite(parsedOffset) && parsedOffset > 0 ? parsedOffset : 0;
 
     const result = await searchCatalog({
       q,
       type,
       mode,
       limit: Number.isFinite(limit) ? limit : 50,
+      offset,
     });
 
     return NextResponse.json(result);
