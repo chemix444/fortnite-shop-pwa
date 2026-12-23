@@ -7,9 +7,10 @@ import type {
   ShopSnapshot,
 } from "@/lib/types";
 
-const SHOP_API_URL = "https://fortnite-api.com/v2/shop";
+const SHOP_API_URL = "https://fortnite-api.com/v2/shop?responseFlags=4";
 const SHOP_CACHE_TTL_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 10_000;
+const ONE_DAY_GAP_MS = 1.5 * 86_400_000;
 
 interface RawImageSet {
   smallIcon?: string | null;
@@ -36,6 +37,7 @@ interface RawBrItem {
   set?: RawNamedValue;
   images?: RawImageSet;
   introduction?: { text?: string | null };
+  shopHistory?: string[] | null;
 }
 
 interface RawTrack {
@@ -44,6 +46,7 @@ interface RawTrack {
   artist?: string;
   albumArt?: string | null;
   releaseYear?: number;
+  shopHistory?: string[] | null;
 }
 
 interface RawInstrument {
@@ -54,6 +57,7 @@ interface RawInstrument {
   rarity?: RawNamedValue;
   series?: RawNamedValue;
   images?: RawImageSet;
+  shopHistory?: string[] | null;
 }
 
 interface RawCar {
@@ -65,6 +69,7 @@ interface RawCar {
   rarity?: RawNamedValue;
   series?: RawNamedValue;
   images?: RawImageSet;
+  shopHistory?: string[] | null;
 }
 
 interface RawLegoKit {
@@ -76,6 +81,7 @@ interface RawLegoKit {
   series?: RawNamedValue;
   set?: RawNamedValue;
   images?: RawImageSet;
+  shopHistory?: string[] | null;
 }
 
 interface RawShopEntry {
@@ -196,11 +202,60 @@ function pickBestRarity(
   return rarity?.displayValue?.trim() || rarity?.value?.trim() || "Common";
 }
 
+export function summarizeShopHistory(shopHistory?: string[] | null): {
+  lastSeen: string | null;
+  previousShopDate: string | null;
+  shopAppearances: number;
+} {
+  if (!Array.isArray(shopHistory) || shopHistory.length === 0) {
+    return { lastSeen: null, previousShopDate: null, shopAppearances: 0 };
+  }
+
+  const uniqueDates = new Set<string>();
+  for (const raw of shopHistory) {
+    if (typeof raw !== "string") continue;
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw.trim());
+    if (!match) continue;
+    const dayStr = match[1];
+    if (!Number.isNaN(Date.parse(`${dayStr}T00:00:00Z`))) {
+      uniqueDates.add(dayStr);
+    }
+  }
+
+  if (uniqueDates.size === 0) {
+    return { lastSeen: null, previousShopDate: null, shopAppearances: 0 };
+  }
+
+  const sorted = [...uniqueDates].sort();
+  const lastDay = sorted[sorted.length - 1];
+  const lastSeen = `${lastDay}T00:00:00Z`;
+
+  let idx = sorted.length - 1;
+  while (idx > 0) {
+    const curMs = Date.parse(`${sorted[idx]}T00:00:00Z`);
+    const prevMs = Date.parse(`${sorted[idx - 1]}T00:00:00Z`);
+    if (curMs - prevMs <= ONE_DAY_GAP_MS) {
+      idx -= 1;
+    } else {
+      break;
+    }
+  }
+
+  const previousShopDate = idx > 0 ? `${sorted[idx - 1]}T00:00:00Z` : null;
+
+  return {
+    lastSeen,
+    previousShopDate,
+    shopAppearances: sorted.length,
+  };
+}
+
 function normalizeIncludedItems(entry: RawShopEntry): ShopIncludedItem[] {
   const items: ShopIncludedItem[] = [];
 
   for (const item of entry.brItems ?? []) {
     if (!item.id || !item.name) continue;
+    const hist = summarizeShopHistory(item.shopHistory);
     items.push({
       id: item.id,
       name: item.name.trim(),
@@ -211,6 +266,9 @@ function normalizeIncludedItems(entry: RawShopEntry): ShopIncludedItem[] {
       iconUrl: item.images?.icon || item.images?.smallIcon || undefined,
       featuredUrl: item.images?.featured || undefined,
       introduction: item.introduction?.text?.trim() || undefined,
+      lastSeen: hist.lastSeen,
+      previousShopDate: hist.previousShopDate,
+      shopAppearances: hist.shopAppearances,
     });
   }
 
@@ -218,6 +276,7 @@ function normalizeIncludedItems(entry: RawShopEntry): ShopIncludedItem[] {
     if (!track.id && !track.title) continue;
     const id = track.id || `track-${track.title ?? "unknown"}`;
     const title = track.title?.trim() || "Jam Track";
+    const hist = summarizeShopHistory(track.shopHistory);
     items.push({
       id,
       name: title,
@@ -226,11 +285,15 @@ function normalizeIncludedItems(entry: RawShopEntry): ShopIncludedItem[] {
       description: track.artist?.trim() || undefined,
       iconUrl: track.albumArt || undefined,
       featuredUrl: track.albumArt || undefined,
+      lastSeen: hist.lastSeen,
+      previousShopDate: hist.previousShopDate,
+      shopAppearances: hist.shopAppearances,
     });
   }
 
   for (const inst of entry.instruments ?? []) {
     if (!inst.id || !inst.name) continue;
+    const hist = summarizeShopHistory(inst.shopHistory);
     items.push({
       id: inst.id,
       name: inst.name.trim(),
@@ -239,11 +302,15 @@ function normalizeIncludedItems(entry: RawShopEntry): ShopIncludedItem[] {
       description: inst.description?.trim() || undefined,
       iconUrl: inst.images?.small || inst.images?.icon || undefined,
       featuredUrl: inst.images?.large || inst.images?.featured || undefined,
+      lastSeen: hist.lastSeen,
+      previousShopDate: hist.previousShopDate,
+      shopAppearances: hist.shopAppearances,
     });
   }
 
   for (const car of entry.cars ?? []) {
     if (!car.id || !car.name) continue;
+    const hist = summarizeShopHistory(car.shopHistory);
     items.push({
       id: car.id,
       name: car.name.trim(),
@@ -252,11 +319,15 @@ function normalizeIncludedItems(entry: RawShopEntry): ShopIncludedItem[] {
       description: car.description?.trim() || undefined,
       iconUrl: car.images?.small || car.images?.icon || undefined,
       featuredUrl: car.images?.large || car.images?.featured || undefined,
+      lastSeen: hist.lastSeen,
+      previousShopDate: hist.previousShopDate,
+      shopAppearances: hist.shopAppearances,
     });
   }
 
   for (const lego of entry.legoKits ?? []) {
     if (!lego.id || !lego.name) continue;
+    const hist = summarizeShopHistory(lego.shopHistory);
     items.push({
       id: lego.id,
       name: lego.name.trim(),
@@ -266,6 +337,9 @@ function normalizeIncludedItems(entry: RawShopEntry): ShopIncludedItem[] {
       set: lego.set?.value?.trim() || undefined,
       iconUrl: lego.images?.small || lego.images?.icon || undefined,
       featuredUrl: lego.images?.large || lego.images?.featured || undefined,
+      lastSeen: hist.lastSeen,
+      previousShopDate: hist.previousShopDate,
+      shopAppearances: hist.shopAppearances,
     });
   }
 
@@ -364,6 +438,24 @@ export function normalizeShopResponse(
     const rarity = firstItem?.rarity || "Common";
     const rarityColor = normalizeColorHex(rawEntry.colors?.color1);
 
+    let lastSeen: string | null = null;
+    let previousShopDate: string | null = null;
+    let shopAppearances = 0;
+    for (const item of items) {
+      if (item.lastSeen && (!lastSeen || item.lastSeen > lastSeen)) {
+        lastSeen = item.lastSeen;
+      }
+      if (
+        item.previousShopDate &&
+        (!previousShopDate || item.previousShopDate > previousShopDate)
+      ) {
+        previousShopDate = item.previousShopDate;
+      }
+      if ((item.shopAppearances ?? 0) > shopAppearances) {
+        shopAppearances = item.shopAppearances ?? 0;
+      }
+    }
+
     const entry: ShopItemEntry = {
       offerId,
       name,
@@ -391,6 +483,9 @@ export function normalizeShopResponse(
       giftable: rawEntry.giftable,
       refundable: rawEntry.refundable,
       tags: collectEntryTags(rawEntry),
+      lastSeen,
+      previousShopDate,
+      shopAppearances,
     };
 
     normalizedEntries.push(entry);
@@ -437,7 +532,15 @@ export function normalizeShopResponse(
   };
 }
 
+function hasShopHistoryMetadata(snapshot: ShopSnapshot): boolean {
+  if (snapshot.entries.length === 0) return true;
+  return snapshot.entries.some(
+    (e) => e.shopAppearances !== undefined || e.lastSeen !== undefined,
+  );
+}
+
 function isSnapshotFresh(snapshot: ShopSnapshot, nowMs: number): boolean {
+  if (!hasShopHistoryMetadata(snapshot)) return false;
   const fetchedMs = Date.parse(snapshot.fetchedAt);
   if (Number.isNaN(fetchedMs)) return false;
   return nowMs - fetchedMs < SHOP_CACHE_TTL_MS;

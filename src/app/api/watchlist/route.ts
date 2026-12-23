@@ -1,16 +1,126 @@
 import crypto from "node:crypto";
 import { connection, NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import type { MatchScope, WatchlistItem, WatchTargetType } from "@/lib/types";
+import type { DatabaseAdapter } from "@/lib/db/types";
+import { getCatalogLastSeenLookup } from "@/lib/fortnite/cosmetics";
+import type {
+  MatchScope,
+  ShopSnapshot,
+  WatchlistItem,
+  WatchTargetType,
+} from "@/lib/types";
 
 const VALID_TARGET_TYPES = new Set<WatchTargetType>(["item", "set", "bundle"]);
 const VALID_MATCH_SCOPES = new Set<MatchScope>(["standalone", "bundle", "both"]);
+
+async function enrichWatchlistWithLastSeen(
+  items: WatchlistItem[],
+  db: DatabaseAdapter,
+): Promise<WatchlistItem[]> {
+  if (items.length === 0) return items;
+
+  let lookup: Awaited<ReturnType<typeof getCatalogLastSeenLookup>> | null = null;
+  let cachedShop: ShopSnapshot | null = null;
+
+  try {
+    [lookup, cachedShop] = await Promise.all([
+      getCatalogLastSeenLookup().catch(() => null),
+      db.getCachedShop().catch(() => null),
+    ]);
+  } catch {
+    return items;
+  }
+
+  const shopEntries = cachedShop?.entries ?? [];
+
+  return items.map((watch) => {
+    const targetLower = watch.targetId.toLowerCase();
+    const nameLower = watch.name.toLowerCase();
+
+    if (watch.targetType === "bundle") {
+      const matchedBundle = shopEntries.find(
+        (e) =>
+          e.isBundle &&
+          (e.offerId.toLowerCase() === targetLower ||
+            e.bundleName?.toLowerCase() === nameLower ||
+            e.name.toLowerCase() === nameLower),
+      );
+      if (matchedBundle) {
+        return {
+          ...watch,
+          lastSeen: matchedBundle.lastSeen ?? null,
+          previousShopDate: matchedBundle.previousShopDate ?? null,
+          shopAppearances: matchedBundle.shopAppearances ?? 0,
+        };
+      }
+      if (watch.set && lookup) {
+        const setLastSeen = lookup.bySetName.get(watch.set.toLowerCase()) ?? null;
+        return {
+          ...watch,
+          lastSeen: setLastSeen,
+          previousShopDate: null,
+          shopAppearances: 0,
+        };
+      }
+      return watch;
+    }
+
+    if (watch.targetType === "set") {
+      const setLastSeen =
+        lookup?.bySetName.get(targetLower) ??
+        lookup?.bySetName.get(nameLower) ??
+        null;
+      const liveSetEntry = shopEntries.find(
+        (e) =>
+          e.set?.toLowerCase() === targetLower ||
+          e.set?.toLowerCase() === nameLower,
+      );
+      return {
+        ...watch,
+        lastSeen: liveSetEntry?.lastSeen ?? setLastSeen,
+        previousShopDate: liveSetEntry?.previousShopDate ?? null,
+        shopAppearances: liveSetEntry?.shopAppearances ?? 0,
+      };
+    }
+
+    // targetType === "item"
+    const catInfo =
+      lookup?.byItemId.get(targetLower) ?? lookup?.byItemName.get(nameLower);
+    const liveItem = shopEntries
+      .flatMap((e) => e.items)
+      .find(
+        (i) =>
+          i.id.toLowerCase() === targetLower || i.name.toLowerCase() === nameLower,
+      );
+
+    if (liveItem) {
+      return {
+        ...watch,
+        lastSeen: liveItem.lastSeen ?? catInfo?.lastSeen ?? null,
+        previousShopDate: liveItem.previousShopDate ?? null,
+        shopAppearances: liveItem.shopAppearances ?? catInfo?.shopAppearances ?? 0,
+      };
+    }
+
+    if (catInfo) {
+      return {
+        ...watch,
+        lastSeen: catInfo.lastSeen,
+        previousShopDate: null,
+        shopAppearances: catInfo.shopAppearances,
+      };
+    }
+
+    return watch;
+  });
+}
 
 export async function GET() {
   await connection();
   try {
     const db = getDb();
-    const items = await db.getWatchlist();
+    const rawItems = await db.getWatchlist();
+    const items = await enrichWatchlistWithLastSeen(rawItems, db);
     return NextResponse.json({ items });
   } catch (err) {
     const message =
@@ -76,7 +186,8 @@ export async function POST(request: NextRequest) {
     };
 
     const db = getDb();
-    const item = await db.upsertWatchlistItem(newItem);
+    const saved = await db.upsertWatchlistItem(newItem);
+    const [item] = await enrichWatchlistWithLastSeen([saved], db);
     return NextResponse.json({ item }, { status: 201 });
   } catch (err) {
     const message =

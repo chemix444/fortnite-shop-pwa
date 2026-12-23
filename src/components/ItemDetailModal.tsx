@@ -5,6 +5,7 @@ import {
   Bell,
   BellOff,
   Check,
+  Clock,
   Gift,
   Layers,
   Package,
@@ -21,8 +22,10 @@ import type {
 } from "@/lib/types";
 import {
   VBuckIcon,
+  formatLastSeen,
   formatPrice,
   formatShopDate,
+  getLastSeenToneClass,
   getRarityStyle,
 } from "./RarityUtils";
 
@@ -120,6 +123,12 @@ export function ItemDetailModal({
 
   const hasDiscount =
     entry.discountAmount > 0 && entry.regularPrice > entry.finalPrice;
+  const lastSeenInfo = formatLastSeen({
+    lastSeen: entry.lastSeen,
+    previousShopDate: entry.previousShopDate,
+    shopAppearances: entry.shopAppearances,
+    inShopContext: true,
+  });
 
   return (
     <div
@@ -383,6 +392,17 @@ export function ItemDetailModal({
 
             {/* Metadata chips */}
             <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="col-span-2 rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2">
+                <p className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <Clock className="h-3 w-3 text-cyan-300/80" />
+                  Last Time in Shop
+                </p>
+                <p
+                  className={`mt-0.5 font-semibold tabular-nums ${getLastSeenToneClass(lastSeenInfo.tone)}`}
+                >
+                  {lastSeenInfo.fullText}
+                </p>
+              </div>
               <div className="rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                   In Shop
@@ -427,6 +447,12 @@ export function ItemDetailModal({
                 <div className="space-y-1.5">
                   {entry.items.map((sub) => {
                     const subRarity = getRarityStyle(sub.rarity);
+                    const subLastSeen = formatLastSeen({
+                      lastSeen: sub.lastSeen,
+                      previousShopDate: sub.previousShopDate,
+                      shopAppearances: sub.shopAppearances,
+                      inShopContext: true,
+                    });
                     const subWatch = findMatchingWatch(
                       watchlist,
                       "item",
@@ -470,6 +496,12 @@ export function ItemDetailModal({
                             ) : (
                               sub.rarity
                             )}
+                          </p>
+                          <p
+                            className={`mt-0.5 flex items-center gap-1 truncate text-[10px] tabular-nums ${getLastSeenToneClass(subLastSeen.tone)}`}
+                          >
+                            <Clock className="h-2.5 w-2.5 shrink-0 opacity-75" />
+                            <span className="truncate">{subLastSeen.shortText}</span>
                           </p>
                         </div>
                         <button

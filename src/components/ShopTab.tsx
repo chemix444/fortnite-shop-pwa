@@ -17,8 +17,10 @@ import type { AddWatchPayload } from "./ItemDetailModal";
 import {
   VBuckIcon,
   formatCountdownToUtcMidnight,
+  formatLastSeen,
   formatPrice,
   formatShopDate,
+  getLastSeenToneClass,
   getRarityStyle,
 } from "./RarityUtils";
 
@@ -84,6 +86,12 @@ function ShopCard({
     : undefined;
   const hasDiscount =
     entry.discountAmount > 0 && entry.regularPrice > entry.finalPrice;
+  const lastSeenInfo = formatLastSeen({
+    lastSeen: entry.lastSeen,
+    previousShopDate: entry.previousShopDate,
+    shopAppearances: entry.shopAppearances,
+    inShopContext: true,
+  });
 
   return (
     <article
@@ -166,6 +174,12 @@ function ShopCard({
           <p className="mt-0.5 line-clamp-1 text-[10px] font-medium text-slate-400 sm:text-[11px]">
             {entry.type}
             {entry.set ? ` · ${entry.set}` : ""}
+          </p>
+          <p
+            className={`mt-0.5 flex items-center gap-1 truncate text-[10px] font-medium tabular-nums ${getLastSeenToneClass(lastSeenInfo.tone)}`}
+          >
+            <Clock className="h-2.5 w-2.5 shrink-0 opacity-80" />
+            <span className="truncate">{lastSeenInfo.shortText}</span>
           </p>
         </div>
 

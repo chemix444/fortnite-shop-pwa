@@ -26,6 +26,9 @@ export interface ShopIncludedItem {
   iconUrl?: string;
   featuredUrl?: string;
   introduction?: string;
+  lastSeen?: string | null;
+  previousShopDate?: string | null;
+  shopAppearances?: number;
 }
 
 export interface ShopItemEntry {
@@ -54,6 +57,9 @@ export interface ShopItemEntry {
   giftable?: boolean;
   refundable?: boolean;
   tags?: string[];
+  lastSeen?: string | null;
+  previousShopDate?: string | null;
+  shopAppearances?: number;
 }
 
 export interface ShopSection {
@@ -86,6 +92,8 @@ export interface CatalogCosmetic {
   featuredUrl?: string;
   introduction?: string;
   added?: string;
+  lastSeen?: string | null;
+  shopAppearances?: number;
 }
 
 export interface CatalogSetSummary {
@@ -93,6 +101,7 @@ export interface CatalogSetSummary {
   count: number;
   previewIconUrl?: string;
   types: string[];
+  lastSeen?: string | null;
 }
 
 export type WatchTargetType = "item" | "set" | "bundle";
@@ -111,6 +120,9 @@ export interface WatchlistItem {
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
+  lastSeen?: string | null;
+  previousShopDate?: string | null;
+  shopAppearances?: number;
 }
 
 export type NotifyFrequency = "once_per_return" | "every_day";

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { CatalogCosmetic, CatalogSetSummary } from "@/lib/types";
 
-const COSMETICS_API_URL = "https://fortnite-api.com/v2/cosmetics/br";
+const COSMETICS_API_URL = "https://fortnite-api.com/v2/cosmetics/br?responseFlags=4";
 const COSMETICS_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 25_000;
 const DISK_CACHE_PATH = path.join(os.tmpdir(), "fn-cosmetics-cache.json");
@@ -24,24 +24,57 @@ interface RawCosmeticItem {
   };
   introduction?: { text?: string | null };
   added?: string;
+  shopHistory?: string[] | null;
 }
 
 interface CompactCosmeticsCache {
-  version: 2;
+  version: 3;
   cachedAt: string;
   items: CatalogCosmetic[];
   sets: CatalogSetSummary[];
 }
 
+export interface CatalogLastSeenLookup {
+  byItemId: Map<string, { lastSeen: string | null; shopAppearances: number }>;
+  byItemName: Map<string, { lastSeen: string | null; shopAppearances: number }>;
+  bySetName: Map<string, string | null>;
+}
+
 const globalForCosmetics = globalThis as typeof globalThis & {
   __fnCosmeticsCache?: CompactCosmeticsCache;
   __fnCosmeticsInFlight?: Promise<CompactCosmeticsCache>;
+  __fnCosmeticsLookup?: { cachedAt: string; lookup: CatalogLastSeenLookup };
 };
 
 function isCacheFresh(cache: CompactCosmeticsCache, nowMs: number): boolean {
   const ts = Date.parse(cache.cachedAt);
   if (Number.isNaN(ts)) return false;
   return nowMs - ts < COSMETICS_CACHE_TTL_MS;
+}
+
+function extractLastSeen(shopHistory?: string[] | null): {
+  lastSeen: string | null;
+  shopAppearances: number;
+} {
+  if (!Array.isArray(shopHistory) || shopHistory.length === 0) {
+    return { lastSeen: null, shopAppearances: 0 };
+  }
+  const uniqueDates = new Set<string>();
+  let latestDay: string | null = null;
+  for (const raw of shopHistory) {
+    if (typeof raw !== "string") continue;
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(raw.trim());
+    if (!match) continue;
+    const dayStr = match[1];
+    uniqueDates.add(dayStr);
+    if (!latestDay || dayStr > latestDay) {
+      latestDay = dayStr;
+    }
+  }
+  return {
+    lastSeen: latestDay ? `${latestDay}T00:00:00Z` : null,
+    shopAppearances: uniqueDates.size,
+  };
 }
 
 function buildCompactCache(
@@ -51,7 +84,12 @@ function buildCompactCache(
   const items: CatalogCosmetic[] = [];
   const setsMap = new Map<
     string,
-    { count: number; previewIconUrl?: string; types: Set<string> }
+    {
+      count: number;
+      previewIconUrl?: string;
+      types: Set<string>;
+      lastSeen: string | null;
+    }
   >();
 
   for (const raw of rawItems) {
@@ -68,6 +106,7 @@ function buildCompactCache(
     const set = raw.set?.value?.trim() || undefined;
     const iconUrl = raw.images?.icon || raw.images?.smallIcon || undefined;
     const featuredUrl = raw.images?.featured || undefined;
+    const hist = extractLastSeen(raw.shopHistory);
 
     items.push({
       id: raw.id,
@@ -80,6 +119,8 @@ function buildCompactCache(
       featuredUrl,
       introduction: raw.introduction?.text?.trim() || undefined,
       added: raw.added || undefined,
+      lastSeen: hist.lastSeen,
+      shopAppearances: hist.shopAppearances,
     });
 
     if (set) {
@@ -89,12 +130,16 @@ function buildCompactCache(
           count: 0,
           previewIconUrl: iconUrl || featuredUrl,
           types: new Set<string>(),
+          lastSeen: null,
         };
         setsMap.set(set, summary);
       }
       summary.count += 1;
       if (!summary.previewIconUrl && (iconUrl || featuredUrl)) {
         summary.previewIconUrl = iconUrl || featuredUrl;
+      }
+      if (hist.lastSeen && (!summary.lastSeen || hist.lastSeen > summary.lastSeen)) {
+        summary.lastSeen = hist.lastSeen;
       }
       summary.types.add(type);
     }
@@ -108,11 +153,12 @@ function buildCompactCache(
       count: info.count,
       previewIconUrl: info.previewIconUrl,
       types: [...info.types].sort(),
+      lastSeen: info.lastSeen,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return {
-    version: 2,
+    version: 3,
     cachedAt,
     items,
     sets,
@@ -125,7 +171,7 @@ async function readDiskCache(): Promise<CompactCosmeticsCache | null> {
     const parsed = JSON.parse(raw) as Partial<CompactCosmeticsCache>;
     if (
       parsed &&
-      parsed.version === 2 &&
+      parsed.version === 3 &&
       typeof parsed.cachedAt === "string" &&
       Array.isArray(parsed.items) &&
       Array.isArray(parsed.sets)
@@ -199,6 +245,50 @@ async function loadCatalog(): Promise<CompactCosmeticsCache> {
 
   globalForCosmetics.__fnCosmeticsInFlight = promise;
   return promise;
+}
+
+export async function getCatalogLastSeenLookup(): Promise<CatalogLastSeenLookup> {
+  const catalog = await loadCatalog();
+  if (
+    globalForCosmetics.__fnCosmeticsLookup &&
+    globalForCosmetics.__fnCosmeticsLookup.cachedAt === catalog.cachedAt
+  ) {
+    return globalForCosmetics.__fnCosmeticsLookup.lookup;
+  }
+
+  const byItemId = new Map<
+    string,
+    { lastSeen: string | null; shopAppearances: number }
+  >();
+  const byItemName = new Map<
+    string,
+    { lastSeen: string | null; shopAppearances: number }
+  >();
+  const bySetName = new Map<string, string | null>();
+
+  for (const item of catalog.items) {
+    const info = {
+      lastSeen: item.lastSeen ?? null,
+      shopAppearances: item.shopAppearances ?? 0,
+    };
+    byItemId.set(item.id.toLowerCase(), info);
+    const nameKey = item.name.toLowerCase();
+    const existing = byItemName.get(nameKey);
+    if (
+      !existing ||
+      (info.lastSeen && (!existing.lastSeen || info.lastSeen > existing.lastSeen))
+    ) {
+      byItemName.set(nameKey, info);
+    }
+  }
+
+  for (const setInfo of catalog.sets) {
+    bySetName.set(setInfo.name.toLowerCase(), setInfo.lastSeen ?? null);
+  }
+
+  const lookup: CatalogLastSeenLookup = { byItemId, byItemName, bySetName };
+  globalForCosmetics.__fnCosmeticsLookup = { cachedAt: catalog.cachedAt, lookup };
+  return lookup;
 }
 
 function rankTextMatch(text: string, queryLower: string): number {

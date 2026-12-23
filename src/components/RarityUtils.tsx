@@ -293,3 +293,133 @@ export function formatShopDate(isoOrDate: string | null | undefined): string {
     timeZone: "UTC",
   });
 }
+
+export type LastSeenTone = "live" | "new" | "recent" | "rare" | "never";
+
+export function getDaysSinceUtcDate(
+  isoOrDate: string | null | undefined,
+  nowMs: number = Date.now(),
+): number | null {
+  if (!isoOrDate) return null;
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(isoOrDate.trim());
+  if (!match) return null;
+  const targetMs = Date.parse(`${match[1]}T00:00:00Z`);
+  if (Number.isNaN(targetMs)) return null;
+  const now = new Date(nowMs);
+  const todayUtcMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  return Math.max(0, Math.round((todayUtcMs - targetMs) / 86_400_000));
+}
+
+export function formatLastSeen(opts: {
+  lastSeen?: string | null;
+  previousShopDate?: string | null;
+  shopAppearances?: number;
+  inShopContext?: boolean;
+}): {
+  shortText: string;
+  fullText: string;
+  tone: LastSeenTone;
+} {
+  const appearances = opts.shopAppearances ?? 0;
+  const countSuffix = appearances > 0 ? ` (${appearances}×)` : "";
+
+  if (opts.inShopContext) {
+    if (opts.previousShopDate) {
+      const days = getDaysSinceUtcDate(opts.previousShopDate);
+      const dateText = formatShopDate(opts.previousShopDate);
+      if (days === 1) {
+        return {
+          shortText: "Last: yesterday",
+          fullText: `${dateText} · yesterday${countSuffix}`,
+          tone: "recent",
+        };
+      }
+      if (days !== null) {
+        return {
+          shortText: `Last: ${dateText} (${days}d)`,
+          fullText: `${dateText} · ${days}d ago${countSuffix}`,
+          tone: days >= 180 ? "rare" : "recent",
+        };
+      }
+      return {
+        shortText: `Last: ${dateText}`,
+        fullText: `${dateText}${countSuffix}`,
+        tone: "recent",
+      };
+    }
+
+    if (appearances > 0) {
+      return {
+        shortText: "First time in shop",
+        fullText: "First time in shop",
+        tone: "new",
+      };
+    }
+
+    return {
+      shortText: "No shop history",
+      fullText: "No prior shop history",
+      tone: "never",
+    };
+  }
+
+  // Catalog / Set / Watchlist context
+  if (!opts.lastSeen) {
+    return {
+      shortText: "Never in shop",
+      fullText: "Never in shop",
+      tone: "never",
+    };
+  }
+
+  const days = getDaysSinceUtcDate(opts.lastSeen);
+  const dateText = formatShopDate(opts.lastSeen);
+
+  if (days !== null && days <= 0) {
+    return {
+      shortText: "In shop today",
+      fullText: `In shop today${countSuffix}`,
+      tone: "live",
+    };
+  }
+  if (days === 1) {
+    return {
+      shortText: "Last seen yesterday",
+      fullText: `Last seen yesterday${countSuffix}`,
+      tone: "recent",
+    };
+  }
+  if (days !== null) {
+    return {
+      shortText: `Last seen ${dateText} (${days}d)`,
+      fullText: `Last seen ${dateText} · ${days}d ago${countSuffix}`,
+      tone: days >= 180 ? "rare" : "recent",
+    };
+  }
+
+  return {
+    shortText: `Last seen ${dateText}`,
+    fullText: `Last seen ${dateText}${countSuffix}`,
+    tone: "recent",
+  };
+}
+
+export function getLastSeenToneClass(tone: LastSeenTone): string {
+  switch (tone) {
+    case "live":
+      return "text-emerald-300";
+    case "new":
+      return "text-cyan-300";
+    case "rare":
+      return "text-amber-300/95";
+    case "recent":
+      return "text-slate-400";
+    case "never":
+    default:
+      return "text-slate-500";
+  }
+}

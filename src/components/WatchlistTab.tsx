@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   Layers,
   Loader2,
   Package,
@@ -24,7 +25,13 @@ import type {
   WatchlistItem,
 } from "@/lib/types";
 import type { AddWatchPayload } from "./ItemDetailModal";
-import { VBuckIcon, formatPrice, getRarityStyle } from "./RarityUtils";
+import {
+  VBuckIcon,
+  formatLastSeen,
+  formatPrice,
+  getLastSeenToneClass,
+  getRarityStyle,
+} from "./RarityUtils";
 
 const CATALOG_PAGE_SIZE = 60;
 
@@ -98,6 +105,12 @@ function WatchlistRow({
       ? "border-amber-400/35 bg-amber-500/20 text-amber-200"
       : "border-cyan-400/35 bg-cyan-500/20 text-cyan-200";
 
+  const lastSeenInfo = formatLastSeen({
+    lastSeen: item.lastSeen,
+    previousShopDate: item.previousShopDate,
+    shopAppearances: item.shopAppearances,
+  });
+
   return (
     <div
       className={`glass-card rounded-2xl p-3 transition ${
@@ -142,6 +155,14 @@ function WatchlistRow({
                   </span>
                 ) : null}
               </div>
+              {item.lastSeen !== undefined || item.previousShopDate !== undefined ? (
+                <p
+                  className={`mt-1 flex items-center gap-1 truncate text-[10px] font-medium tabular-nums ${getLastSeenToneClass(lastSeenInfo.tone)}`}
+                >
+                  <Clock className="h-2.5 w-2.5 shrink-0 opacity-80" />
+                  <span className="truncate">{lastSeenInfo.fullText}</span>
+                </p>
+              ) : null}
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
@@ -668,6 +689,12 @@ export function WatchlistTab({
                       bundle.offerId,
                       bundle.name
                     );
+                    const bundleLastSeen = formatLastSeen({
+                      lastSeen: bundle.lastSeen,
+                      previousShopDate: bundle.previousShopDate,
+                      shopAppearances: bundle.shopAppearances,
+                      inShopContext: true,
+                    });
                     return (
                       <button
                         key={bundle.offerId}
@@ -709,6 +736,11 @@ export function WatchlistTab({
                           <p className="flex items-center gap-1 text-[10px] text-amber-300 tabular-nums">
                             <VBuckIcon className="h-2.5 w-2.5" />
                             {formatPrice(bundle.finalPrice)}
+                          </p>
+                          <p
+                            className={`truncate text-[9px] tabular-nums ${getLastSeenToneClass(bundleLastSeen.tone)}`}
+                          >
+                            {bundleLastSeen.shortText}
                           </p>
                         </div>
                         {existing ? (
@@ -853,6 +885,10 @@ export function WatchlistTab({
               {catalogItems.map((cosmetic) => {
                 const rarity = getRarityStyle(cosmetic.rarity);
                 const existing = findWatch("item", cosmetic.id, cosmetic.name);
+                const lastSeenInfo = formatLastSeen({
+                  lastSeen: cosmetic.lastSeen,
+                  shopAppearances: cosmetic.shopAppearances,
+                });
                 return (
                   <div
                     key={cosmetic.id}
@@ -893,6 +929,12 @@ export function WatchlistTab({
                           <span className="truncate">· {cosmetic.set}</span>
                         ) : null}
                       </div>
+                      <p
+                        className={`mt-0.5 flex items-center gap-1 truncate text-[10px] font-medium tabular-nums ${getLastSeenToneClass(lastSeenInfo.tone)}`}
+                      >
+                        <Clock className="h-2.5 w-2.5 shrink-0 opacity-80" />
+                        <span className="truncate">{lastSeenInfo.shortText}</span>
+                      </p>
                     </div>
 
                     <button
@@ -955,6 +997,9 @@ export function WatchlistTab({
             <div className="space-y-2">
               {catalogSets.map((setInfo) => {
                 const existing = findWatch("set", setInfo.name, setInfo.name);
+                const setLastSeen = formatLastSeen({
+                  lastSeen: setInfo.lastSeen,
+                });
                 return (
                   <div
                     key={setInfo.name}
@@ -979,6 +1024,12 @@ export function WatchlistTab({
                       </p>
                       <p className="truncate text-[11px] text-slate-400">
                         {setInfo.count} items · {setInfo.types.slice(0, 3).join(", ")}
+                      </p>
+                      <p
+                        className={`mt-0.5 flex items-center gap-1 truncate text-[10px] font-medium tabular-nums ${getLastSeenToneClass(setLastSeen.tone)}`}
+                      >
+                        <Clock className="h-2.5 w-2.5 shrink-0 opacity-80" />
+                        <span className="truncate">{setLastSeen.shortText}</span>
                       </p>
                     </div>
 
