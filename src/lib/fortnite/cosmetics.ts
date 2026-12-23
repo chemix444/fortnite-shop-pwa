@@ -291,6 +291,34 @@ export async function getCatalogLastSeenLookup(): Promise<CatalogLastSeenLookup>
   return lookup;
 }
 
+export async function getCatalogItemById(
+  id: string,
+): Promise<CatalogCosmetic | null> {
+  const catalog = await loadCatalog();
+  const target = id.trim().toLowerCase();
+  if (!target) return null;
+  return catalog.items.find((item) => item.id.toLowerCase() === target) ?? null;
+}
+
+export async function getCatalogItemsBySet(
+  setName: string,
+  excludeId?: string,
+  limit = 24,
+): Promise<CatalogCosmetic[]> {
+  const catalog = await loadCatalog();
+  const targetSet = setName.trim().toLowerCase();
+  if (!targetSet) return [];
+  const excludeLower = excludeId?.trim().toLowerCase();
+  const results: CatalogCosmetic[] = [];
+  for (const item of catalog.items) {
+    if (!item.set || item.set.toLowerCase() !== targetSet) continue;
+    if (excludeLower && item.id.toLowerCase() === excludeLower) continue;
+    results.push(item);
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
 function rankTextMatch(text: string, queryLower: string): number {
   const lower = text.toLowerCase();
   if (lower === queryLower) return 0;

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Bell,
   Check,
@@ -25,6 +26,7 @@ import type {
   WatchlistItem,
 } from "@/lib/types";
 import type { AddWatchPayload } from "./ItemDetailModal";
+import { buildItemHref, buildShopEntryHref } from "@/lib/itemUrl";
 import {
   VBuckIcon,
   formatLastSeen,
@@ -111,6 +113,13 @@ function WatchlistRow({
     shopAppearances: item.shopAppearances,
   });
 
+  const itemHref =
+    item.targetType === "item"
+      ? buildItemHref({ id: item.targetId, name: item.name })
+      : item.targetType === "bundle"
+        ? buildItemHref({ id: "offer", offerId: item.targetId, name: item.name })
+        : null;
+
   return (
     <div
       className={`glass-card rounded-2xl p-3 transition ${
@@ -118,26 +127,50 @@ function WatchlistRow({
       }`}
     >
       <div className="flex items-start gap-3">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[#0d1424]">
-          {item.iconUrl ? (
-            <img
-              src={item.iconUrl}
-              alt={item.name}
-              className="h-full w-full object-contain"
-            />
-          ) : item.targetType === "set" ? (
-            <Layers className="h-5 w-5 text-amber-300" />
-          ) : item.targetType === "bundle" ? (
-            <Package className="h-5 w-5 text-violet-300" />
-          ) : (
-            <Sparkles className="h-5 w-5 text-cyan-300" />
-          )}
-        </div>
+        {itemHref ? (
+          <Link
+            href={itemHref}
+            className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[#0d1424] transition hover:border-cyan-400/40"
+          >
+            {item.iconUrl ? (
+              <img
+                src={item.iconUrl}
+                alt={item.name}
+                className="h-full w-full object-contain"
+              />
+            ) : item.targetType === "bundle" ? (
+              <Package className="h-5 w-5 text-violet-300" />
+            ) : (
+              <Sparkles className="h-5 w-5 text-cyan-300" />
+            )}
+          </Link>
+        ) : (
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[#0d1424]">
+            {item.iconUrl ? (
+              <img
+                src={item.iconUrl}
+                alt={item.name}
+                className="h-full w-full object-contain"
+              />
+            ) : (
+              <Layers className="h-5 w-5 text-amber-300" />
+            )}
+          </div>
+        )}
 
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-white">{item.name}</p>
+              {itemHref ? (
+                <Link
+                  href={itemHref}
+                  className="block truncate text-sm font-bold text-white transition hover:text-cyan-300"
+                >
+                  {item.name}
+                </Link>
+              ) : (
+                <p className="truncate text-sm font-bold text-white">{item.name}</p>
+              )}
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <span
                   className={`rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${targetBadgeClass}`}
@@ -696,59 +729,73 @@ export function WatchlistTab({
                       inShopContext: true,
                     });
                     return (
-                      <button
+                      <div
                         key={bundle.offerId}
-                        type="button"
-                        onClick={() =>
-                          void (existing
-                            ? onRemoveWatch(existing.id)
-                            : onAddWatch({
-                                targetType: "bundle",
-                                targetId: bundle.offerId,
-                                name: bundle.name,
-                                itemType: "Bundle",
-                                set: bundle.set,
-                                iconUrl: bundle.smallIconUrl || bundle.imageUrl,
-                                matchScope: "bundle",
-                              }))
-                        }
                         className={`flex shrink-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
                           existing
                             ? "border-violet-400/50 bg-violet-500/25 text-violet-100"
                             : "border-white/10 bg-black/25 text-slate-200 hover:border-violet-400/35"
                         }`}
                       >
-                        <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg bg-violet-950/60">
-                          {bundle.smallIconUrl || bundle.imageUrl ? (
-                            <img
-                              src={bundle.smallIconUrl || bundle.imageUrl}
-                              alt={bundle.name}
-                              className="h-full w-full object-contain"
-                            />
+                        <Link
+                          href={buildShopEntryHref(bundle)}
+                          className="flex min-w-0 items-center gap-2"
+                        >
+                          <div className="h-8 w-8 shrink-0 overflow-hidden rounded-lg bg-violet-950/60">
+                            {bundle.smallIconUrl || bundle.imageUrl ? (
+                              <img
+                                src={bundle.smallIconUrl || bundle.imageUrl}
+                                alt={bundle.name}
+                                className="h-full w-full object-contain"
+                              />
+                            ) : (
+                              <Package className="m-2 h-4 w-4 text-violet-300" />
+                            )}
+                          </div>
+                          <div className="max-w-[140px]">
+                            <p className="truncate text-xs font-semibold hover:text-cyan-200">
+                              {bundle.name}
+                            </p>
+                            <p className="flex items-center gap-1 text-[10px] text-amber-300 tabular-nums">
+                              <VBuckIcon className="h-2.5 w-2.5" />
+                              {formatPrice(bundle.finalPrice)}
+                            </p>
+                            <p
+                              className={`truncate text-[9px] tabular-nums ${getLastSeenToneClass(bundleLastSeen.tone)}`}
+                            >
+                              {bundleLastSeen.shortText}
+                            </p>
+                          </div>
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void (existing
+                              ? onRemoveWatch(existing.id)
+                              : onAddWatch({
+                                  targetType: "bundle",
+                                  targetId: bundle.offerId,
+                                  name: bundle.name,
+                                  itemType: "Bundle",
+                                  set: bundle.set,
+                                  iconUrl: bundle.smallIconUrl || bundle.imageUrl,
+                                  matchScope: "bundle",
+                                }))
+                          }
+                          aria-label={
+                            existing
+                              ? `Unwatch ${bundle.name}`
+                              : `Watch ${bundle.name}`
+                          }
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-black/25 transition hover:bg-black/50"
+                        >
+                          {existing ? (
+                            <Check className="h-3.5 w-3.5 text-violet-300" />
                           ) : (
-                            <Package className="m-2 h-4 w-4 text-violet-300" />
+                            <Bell className="h-3.5 w-3.5 text-slate-400" />
                           )}
-                        </div>
-                        <div className="max-w-[140px]">
-                          <p className="truncate text-xs font-semibold">
-                            {bundle.name}
-                          </p>
-                          <p className="flex items-center gap-1 text-[10px] text-amber-300 tabular-nums">
-                            <VBuckIcon className="h-2.5 w-2.5" />
-                            {formatPrice(bundle.finalPrice)}
-                          </p>
-                          <p
-                            className={`truncate text-[9px] tabular-nums ${getLastSeenToneClass(bundleLastSeen.tone)}`}
-                          >
-                            {bundleLastSeen.shortText}
-                          </p>
-                        </div>
-                        {existing ? (
-                          <Check className="h-3.5 w-3.5 shrink-0 text-violet-300" />
-                        ) : (
-                          <Bell className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        )}
-                      </button>
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -889,13 +936,18 @@ export function WatchlistTab({
                   lastSeen: cosmetic.lastSeen,
                   shopAppearances: cosmetic.shopAppearances,
                 });
+                const cosmeticHref = buildItemHref({
+                  id: cosmetic.id,
+                  name: cosmetic.name,
+                });
                 return (
                   <div
                     key={cosmetic.id}
-                    className="glass-card flex items-center gap-3 rounded-2xl p-2.5"
+                    className="glass-card flex items-center gap-3 rounded-2xl p-2.5 transition hover:border-cyan-400/30"
                   >
-                    <div
-                      className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br ${rarity.gradientBgClass}`}
+                    <Link
+                      href={cosmeticHref}
+                      className={`flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br transition hover:scale-105 ${rarity.gradientBgClass}`}
                     >
                       {cosmetic.iconUrl || cosmetic.featuredUrl ? (
                         <img
@@ -907,12 +959,15 @@ export function WatchlistTab({
                       ) : (
                         <Sparkles className="h-5 w-5 text-slate-500" />
                       )}
-                    </div>
+                    </Link>
 
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-slate-100">
+                      <Link
+                        href={cosmeticHref}
+                        className="block truncate text-sm font-bold text-slate-100 transition hover:text-cyan-300"
+                      >
                         {cosmetic.name}
-                      </p>
+                      </Link>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
                         <button
                           type="button"

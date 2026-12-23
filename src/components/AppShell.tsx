@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Bell,
   History,
@@ -19,13 +19,15 @@ import {
   type WatchlistItem,
 } from "@/lib/types";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
+import { buildItemHref, buildShopEntryHref } from "@/lib/itemUrl";
 import { IosInstallBanner } from "./IosInstallBanner";
-import { ItemDetailModal, type AddWatchPayload } from "./ItemDetailModal";
 import { ShopTab } from "./ShopTab";
 import { WatchlistTab } from "./WatchlistTab";
 import { HistoryTab } from "./HistoryTab";
 import { SettingsTab } from "./SettingsTab";
 import { ToastStack, type ToastItem, type ToastTone } from "./Toast";
+
+import type { AddWatchPayload } from "./ItemDetailModal";
 
 type TabKey = "shop" | "watchlist" | "history" | "settings";
 
@@ -50,14 +52,13 @@ function updateUrlQuery(tab: TabKey, offerId: string | null) {
 }
 
 export function AppShell() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const push = usePushNotifications();
 
+  const initialOfferParam = searchParams.get("offer");
   const [activeTab, setActiveTab] = useState<TabKey>(() =>
     normalizeTab(searchParams.get("tab"))
-  );
-  const [selectedOfferId, setSelectedOfferId] = useState<string | null>(() =>
-    searchParams.get("offer")
   );
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
@@ -78,8 +79,19 @@ export function AppShell() {
     id: number;
     rarity: string;
     type?: string;
-  } | null>(null);
-  const catalogJumpCounter = useRef(0);
+  } | null>(() => {
+    const r = searchParams.get("rarity");
+    if (!r) return null;
+    const t = searchParams.get("type") ?? undefined;
+    return { id: 1, rarity: r, type: t };
+  });
+
+  // Deep-link redirect: /?tab=shop&offer=... -> dedicated item page
+  useEffect(() => {
+    if (initialOfferParam) {
+      router.replace(buildItemHref({ id: "offer", offerId: initialOfferParam }));
+    }
+  }, [initialOfferParam, router]);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastCounter = useRef(0);
@@ -117,16 +129,6 @@ export function AppShell() {
       setShopLoading(false);
     }
   }, []);
-
-  const selectedEntry = useMemo(() => {
-    if (!selectedOfferId || !shop) return null;
-    const targetLower = selectedOfferId.toLowerCase();
-    return (
-      shop.entries.find(
-        (e) => e.offerId === selectedOfferId || e.offerId.toLowerCase() === targetLower
-      ) ?? null
-    );
-  }, [selectedOfferId, shop]);
 
   useEffect(() => {
     let cancelled = false;
@@ -207,12 +209,9 @@ export function AppShell() {
         const tab = normalizeTab(parsed.searchParams.get("tab"));
         const offer = parsed.searchParams.get("offer") || msg.data?.offerId || null;
         if (offer) {
-          setActiveTab("shop");
-          setSelectedOfferId(offer);
-          updateUrlQuery("shop", offer);
+          router.push(buildItemHref({ id: "offer", offerId: offer }));
         } else {
           setActiveTab(tab);
-          setSelectedOfferId(null);
           updateUrlQuery(tab, null);
         }
       } catch {
@@ -224,49 +223,27 @@ export function AppShell() {
     return () => {
       navigator.serviceWorker.removeEventListener("message", handleSwMessage);
     };
-  }, []);
+  }, [router]);
 
   const switchTab = useCallback((tab: TabKey) => {
     setActiveTab(tab);
     setCatalogJump(null);
-    if (tab !== "shop") {
-      setSelectedOfferId(null);
-      updateUrlQuery(tab, null);
-    } else {
-      updateUrlQuery("shop", null);
-    }
+    updateUrlQuery(tab, null);
   }, []);
 
-  const handleSelectRarity = useCallback((rarity: string, itemType?: string) => {
-    setSelectedOfferId(null);
-    setActiveTab("watchlist");
-    updateUrlQuery("watchlist", null);
-    catalogJumpCounter.current += 1;
-    setCatalogJump({
-      id: catalogJumpCounter.current,
-      rarity,
-      type: itemType,
-    });
-    if (typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  }, []);
+  const openEntry = useCallback(
+    (entry: ShopItemEntry) => {
+      router.push(buildShopEntryHref(entry));
+    },
+    [router],
+  );
 
-  const openEntry = useCallback((entry: ShopItemEntry) => {
-    setSelectedOfferId(entry.offerId);
-    updateUrlQuery("shop", entry.offerId);
-  }, []);
-
-  const closeEntry = useCallback(() => {
-    setSelectedOfferId(null);
-    updateUrlQuery(activeTab, null);
-  }, [activeTab]);
-
-  const handleOpenOfferById = useCallback((offerId: string) => {
-    setActiveTab("shop");
-    setSelectedOfferId(offerId);
-    updateUrlQuery("shop", offerId);
-  }, []);
+  const handleOpenOfferById = useCallback(
+    (offerId: string) => {
+      router.push(buildItemHref({ id: "offer", offerId }));
+    },
+    [router],
+  );
 
   const handleAddWatch = useCallback(
     async (payload: AddWatchPayload) => {
@@ -592,16 +569,6 @@ export function AppShell() {
           })}
         </div>
       </nav>
-
-      {/* Item detail sheet / modal */}
-      <ItemDetailModal
-        entry={selectedEntry}
-        watchlist={watchlist}
-        onClose={closeEntry}
-        onAddWatch={handleAddWatch}
-        onRemoveWatch={handleRemoveWatch}
-        onSelectRarity={handleSelectRarity}
-      />
     </div>
   );
 }

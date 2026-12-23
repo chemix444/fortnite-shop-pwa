@@ -259,3 +259,58 @@ export interface CheckShopResult {
 }
 
 export type StorageBackendName = "postgres" | "vercel-blob" | "local-file";
+
+export interface CosmeticVariantOption {
+  tag: string;
+  name: string;
+  image?: string;
+}
+
+export interface CosmeticVariant {
+  channel: string;
+  type: string;
+  options: CosmeticVariantOption[];
+}
+
+export interface ShopHistoryRun {
+  startDate: string;
+  endDate: string;
+  days: number;
+}
+
+export interface ItemDetailResponse {
+  id: string;
+  name: string;
+  description?: string;
+  type: ShopItemType;
+  rarity: string;
+  set?: string;
+  setText?: string;
+  introduction?: string;
+  added?: string;
+  showcaseVideo?: string;
+  isBundle: boolean;
+  images: {
+    featured?: string;
+    icon?: string;
+    smallIcon?: string;
+    legoLarge?: string;
+    legoWide?: string;
+    beanLarge?: string;
+    renderImages?: string[];
+  };
+  variants: CosmeticVariant[];
+  gameplayTags?: string[];
+  metaTags?: string[];
+  shopHistory: string[];
+  shopHistoryRuns: ShopHistoryRun[];
+  lastSeen: string | null;
+  previousShopDate: string | null;
+  firstSeen: string | null;
+  shopAppearances: number;
+  averageWaitDays: number | null;
+  longestWaitDays: number | null;
+  currentOffer: ShopItemEntry | null;
+  shopOffers: ShopItemEntry[];
+  sameSetItems: CatalogCosmetic[];
+}
