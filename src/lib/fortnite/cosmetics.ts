@@ -212,6 +212,7 @@ function rankTextMatch(text: string, queryLower: string): number {
 export async function searchCatalog(params: {
   q?: string;
   type?: string;
+  rarity?: string;
   mode?: "items" | "sets";
   limit?: number;
   offset?: number;
@@ -229,6 +230,7 @@ export async function searchCatalog(params: {
   const mode = params.mode === "sets" ? "sets" : "items";
   const queryLower = params.q?.trim().toLowerCase() ?? "";
   const typeLower = params.type?.trim().toLowerCase() ?? "";
+  const rarityLower = params.rarity?.trim().toLowerCase() ?? "";
   const rawLimit = typeof params.limit === "number" ? params.limit : 50;
   const limit = Math.max(1, Math.min(100, Math.floor(rawLimit)));
   const offset = Math.max(
@@ -272,6 +274,11 @@ export async function searchCatalog(params: {
   let matched = catalog.items;
   if (typeLower && typeLower !== "all") {
     matched = matched.filter((item) => item.type.toLowerCase() === typeLower);
+  }
+  if (rarityLower && rarityLower !== "all") {
+    matched = matched.filter(
+      (item) => item.rarity.toLowerCase() === rarityLower,
+    );
   }
   if (queryLower) {
     const scored: Array<{ item: CatalogCosmetic; rank: number }> = [];

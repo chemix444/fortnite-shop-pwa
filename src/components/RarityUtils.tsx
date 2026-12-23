@@ -162,6 +162,26 @@ export function getRarityStyle(rarity?: string | null): RarityStyle {
       gradientBgClass: "from-fuchsia-950/65 via-[#1c1028] to-[#0e1422]",
     };
   }
+  if (key.includes("crew")) {
+    return {
+      label: raw || "Crew Series",
+      barClass: "bg-gradient-to-r from-emerald-400 via-teal-400 to-indigo-400",
+      badgeClass: "bg-teal-500/20 text-teal-200 border-teal-400/45",
+      borderHoverClass: "hover:border-teal-400/55",
+      glowClass: "from-teal-500/30 to-transparent",
+      gradientBgClass: "from-teal-950/65 via-[#121a2d] to-[#0e1422]",
+    };
+  }
+  if (key.includes("golden")) {
+    return {
+      label: raw || "Golden Series",
+      barClass: "bg-gradient-to-r from-yellow-300 via-amber-400 to-yellow-500",
+      badgeClass: "bg-yellow-500/20 text-yellow-200 border-yellow-400/50",
+      borderHoverClass: "hover:border-yellow-400/60",
+      glowClass: "from-yellow-400/35 to-transparent",
+      gradientBgClass: "from-yellow-950/65 via-[#211a10] to-[#0e1422]",
+    };
+  }
   if (key.includes("bundle")) {
     return {
       label: raw || "Bundle",

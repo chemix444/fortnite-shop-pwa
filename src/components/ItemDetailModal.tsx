@@ -62,12 +62,14 @@ export function ItemDetailModal({
   onClose,
   onAddWatch,
   onRemoveWatch,
+  onSelectRarity,
 }: {
   entry: ShopItemEntry | null;
   watchlist: WatchlistItem[];
   onClose: () => void;
   onAddWatch: (payload: AddWatchPayload) => Promise<void>;
   onRemoveWatch: (id: string) => Promise<void>;
+  onSelectRarity?: (rarity: string, itemType?: string) => void;
 }) {
   const [failedOfferId, setFailedOfferId] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -189,11 +191,31 @@ export function ItemDetailModal({
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${rarity.badgeClass}`}
-                  >
-                    {rarity.label}
-                  </span>
+                  {onSelectRarity && entry.rarity ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectRarity(
+                          entry.rarity,
+                          entry.isBundle ? undefined : entry.type
+                        )
+                      }
+                      title={
+                        entry.isBundle
+                          ? `Browse all ${rarity.label} items`
+                          : `Browse all ${rarity.label} ${entry.type}s`
+                      }
+                      className={`cursor-pointer rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider transition hover:brightness-125 active:scale-95 ${rarity.badgeClass}`}
+                    >
+                      {rarity.label}
+                    </button>
+                  ) : (
+                    <span
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${rarity.badgeClass}`}
+                    >
+                      {rarity.label}
+                    </span>
+                  )}
                   <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-300">
                     {entry.type}
                   </span>
@@ -435,7 +457,19 @@ export function ItemDetailModal({
                             {sub.name}
                           </p>
                           <p className="truncate text-[11px] text-slate-400">
-                            {sub.type} · {sub.rarity}
+                            {sub.type} ·{" "}
+                            {onSelectRarity && sub.rarity ? (
+                              <button
+                                type="button"
+                                onClick={() => onSelectRarity(sub.rarity, sub.type)}
+                                title={`Browse all ${subRarity.label} ${sub.type}s`}
+                                className="cursor-pointer font-semibold text-cyan-300/90 underline decoration-cyan-400/30 underline-offset-2 transition hover:text-cyan-200"
+                              >
+                                {sub.rarity}
+                              </button>
+                            ) : (
+                              sub.rarity
+                            )}
                           </p>
                         </div>
                         <button

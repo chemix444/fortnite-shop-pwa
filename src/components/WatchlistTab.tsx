@@ -238,12 +238,14 @@ function WatchlistRow({
 export function WatchlistTab({
   watchlist,
   shop,
+  catalogJump,
   onAddWatch,
   onUpdateWatch,
   onRemoveWatch,
 }: {
   watchlist: WatchlistItem[];
   shop: ShopSnapshot | null;
+  catalogJump?: { id: number; rarity: string; type?: string } | null;
   onAddWatch: (payload: AddWatchPayload) => Promise<void>;
   onUpdateWatch: (
     id: string,
@@ -251,10 +253,19 @@ export function WatchlistTab({
   ) => Promise<void>;
   onRemoveWatch: (id: string) => Promise<void>;
 }) {
-  const [subTab, setSubTab] = useState<"mine" | "catalog">("mine");
+  const [subTab, setSubTab] = useState<"mine" | "catalog">(() =>
+    catalogJump ? "catalog" : "mine"
+  );
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<"items" | "sets">("items");
-  const [typeFilter, setTypeFilter] = useState<string>("All");
+  const [typeFilter, setTypeFilter] = useState<string>(() =>
+    catalogJump?.type && catalogJump.type.toLowerCase() !== "bundle"
+      ? catalogJump.type
+      : "All"
+  );
+  const [rarityFilter, setRarityFilter] = useState<string | null>(
+    () => catalogJump?.rarity ?? null
+  );
   const [bundlesOpen, setBundlesOpen] = useState(true);
 
   const [catalogItems, setCatalogItems] = useState<CatalogCosmetic[]>([]);
@@ -275,6 +286,29 @@ export function WatchlistTab({
     () => (shop?.entries ?? []).filter((e) => e.isBundle),
     [shop]
   );
+
+  const handleSelectRarity = useCallback((rarity: string, itemType?: string) => {
+    setSubTab("catalog");
+    setMode("items");
+    setQuery("");
+    setRarityFilter(rarity);
+    setTypeFilter(
+      itemType && itemType.toLowerCase() !== "bundle" ? itemType : "All"
+    );
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, []);
+
+  const visibleTypes = useMemo(() => {
+    if (
+      typeFilter !== "All" &&
+      !CATALOG_TYPES.some((t) => t.toLowerCase() === typeFilter.toLowerCase())
+    ) {
+      return [...CATALOG_TYPES, typeFilter];
+    }
+    return [...CATALOG_TYPES];
+  }, [typeFilter]);
 
   useEffect(() => {
     if (subTab !== "catalog") return;
@@ -300,6 +334,9 @@ export function WatchlistTab({
         if (query.trim()) params.set("q", query.trim());
         if (mode === "items" && typeFilter !== "All") {
           params.set("type", typeFilter);
+        }
+        if (mode === "items" && rarityFilter) {
+          params.set("rarity", rarityFilter);
         }
         const res = await fetch(`/api/cosmetics?${params.toString()}`, {
           signal: controller.signal,
@@ -355,7 +392,7 @@ export function WatchlistTab({
       window.clearTimeout(timer);
       abortRef.current?.abort();
     };
-  }, [subTab, query, mode, typeFilter]);
+  }, [subTab, query, mode, typeFilter, rarityFilter]);
 
   const loadMore = useCallback(async () => {
     if (
@@ -383,6 +420,9 @@ export function WatchlistTab({
       if (query.trim()) params.set("q", query.trim());
       if (mode === "items" && typeFilter !== "All") {
         params.set("type", typeFilter);
+      }
+      if (mode === "items" && rarityFilter) {
+        params.set("rarity", rarityFilter);
       }
       const res = await fetch(`/api/cosmetics?${params.toString()}`, {
         signal: controller.signal,
@@ -478,6 +518,7 @@ export function WatchlistTab({
     mode,
     query,
     typeFilter,
+    rarityFilter,
     catalogTotal,
   ]);
 
@@ -738,8 +779,8 @@ export function WatchlistTab({
 
           {mode === "items" ? (
             <div className="no-scrollbar -mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1">
-              {CATALOG_TYPES.map((type) => {
-                const active = typeFilter === type;
+              {visibleTypes.map((type) => {
+                const active = typeFilter.toLowerCase() === type.toLowerCase();
                 return (
                   <button
                     key={type}
@@ -755,6 +796,32 @@ export function WatchlistTab({
                   </button>
                 );
               })}
+            </div>
+          ) : null}
+
+          {mode === "items" && rarityFilter ? (
+            <div className="flex flex-wrap items-center gap-2 px-0.5">
+              <span className="text-[11px] font-medium text-slate-400">
+                Rarity:
+              </span>
+              <button
+                type="button"
+                onClick={() => setRarityFilter(null)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition hover:brightness-125 active:scale-95 ${getRarityStyle(rarityFilter).badgeClass}`}
+                aria-label={`Remove ${getRarityStyle(rarityFilter).label} rarity filter`}
+              >
+                <span>{getRarityStyle(rarityFilter).label}</span>
+                <X className="h-3 w-3" />
+              </button>
+              {typeFilter !== "All" ? (
+                <button
+                  type="button"
+                  onClick={() => setTypeFilter("All")}
+                  className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white"
+                >
+                  All types
+                </button>
+              ) : null}
             </div>
           ) : null}
 
@@ -811,11 +878,16 @@ export function WatchlistTab({
                         {cosmetic.name}
                       </p>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                        <span
-                          className={`rounded border px-1.5 py-px text-[9px] font-bold uppercase ${rarity.badgeClass}`}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSelectRarity(cosmetic.rarity, cosmetic.type)
+                          }
+                          title={`Show all ${cosmetic.type}s in ${rarity.label}`}
+                          className={`cursor-pointer rounded border px-1.5 py-px text-[9px] font-bold uppercase transition hover:brightness-125 active:scale-95 ${rarity.badgeClass}`}
                         >
                           {rarity.label}
-                        </span>
+                        </button>
                         <span>{cosmetic.type}</span>
                         {cosmetic.set ? (
                           <span className="truncate">· {cosmetic.set}</span>
@@ -861,8 +933,21 @@ export function WatchlistTab({
               })}
 
               {!catalogLoading && catalogItems.length === 0 ? (
-                <div className="glass-card rounded-2xl p-8 text-center text-xs text-slate-400">
-                  No cosmetics found. Try a shorter search term.
+                <div className="glass-card flex flex-col items-center gap-2.5 rounded-2xl p-8 text-center text-xs text-slate-400">
+                  <p>No cosmetics found. Try a shorter search term or clear filters.</p>
+                  {query || rarityFilter || typeFilter !== "All" ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery("");
+                        setRarityFilter(null);
+                        setTypeFilter("All");
+                      }}
+                      className="rounded-xl border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-white/10"
+                    >
+                      Reset filters
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </div>

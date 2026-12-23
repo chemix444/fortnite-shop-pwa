@@ -74,6 +74,12 @@ export function AppShell() {
     useState<StorageBackendName | null>(null);
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [historyRefreshSignal, setHistoryRefreshSignal] = useState(0);
+  const [catalogJump, setCatalogJump] = useState<{
+    id: number;
+    rarity: string;
+    type?: string;
+  } | null>(null);
+  const catalogJumpCounter = useRef(0);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastCounter = useRef(0);
@@ -222,11 +228,27 @@ export function AppShell() {
 
   const switchTab = useCallback((tab: TabKey) => {
     setActiveTab(tab);
+    setCatalogJump(null);
     if (tab !== "shop") {
       setSelectedOfferId(null);
       updateUrlQuery(tab, null);
     } else {
       updateUrlQuery("shop", null);
+    }
+  }, []);
+
+  const handleSelectRarity = useCallback((rarity: string, itemType?: string) => {
+    setSelectedOfferId(null);
+    setActiveTab("watchlist");
+    updateUrlQuery("watchlist", null);
+    catalogJumpCounter.current += 1;
+    setCatalogJump({
+      id: catalogJumpCounter.current,
+      rarity,
+      type: itemType,
+    });
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }, []);
 
@@ -499,8 +521,10 @@ export function AppShell() {
 
         {activeTab === "watchlist" ? (
           <WatchlistTab
+            key={catalogJump?.id ?? 0}
             watchlist={watchlist}
             shop={shop}
+            catalogJump={catalogJump}
             onAddWatch={handleAddWatch}
             onUpdateWatch={handleUpdateWatch}
             onRemoveWatch={handleRemoveWatch}
@@ -576,6 +600,7 @@ export function AppShell() {
         onClose={closeEntry}
         onAddWatch={handleAddWatch}
         onRemoveWatch={handleRemoveWatch}
+        onSelectRarity={handleSelectRarity}
       />
     </div>
   );

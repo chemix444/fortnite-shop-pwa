@@ -7,6 +7,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = request.nextUrl;
     const q = searchParams.get("q") ?? undefined;
     const type = searchParams.get("type") ?? undefined;
+    const rarity = searchParams.get("rarity") ?? undefined;
     const modeParam = searchParams.get("mode");
     const mode = modeParam === "sets" ? "sets" : "items";
     const limitParam = searchParams.get("limit");
@@ -18,6 +19,7 @@ export async function GET(request: NextRequest) {
     const result = await searchCatalog({
       q,
       type,
+      rarity,
       mode,
       limit: Number.isFinite(limit) ? limit : 50,
       offset,
